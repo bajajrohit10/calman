@@ -35,6 +35,22 @@ export function vendorBatchDates(label: string | null): Set<string> {
   return out;
 }
 
+/**
+ * Subjects in a vendor option that name no date at all ("Audit: Batch 2 - Recorded Batch").
+ * A Zeroinfy date the label doesn't carry may belong to one of these, so it is not proof
+ * the link is wrong (Group 2, 16 Dec 2026: Audit "June 2026 Recorded" vs BB "Recorded Batch").
+ */
+export function undatedParts(label: string | null): number {
+  let n = 0;
+  for (const part of (label ?? "").split(/,\s*(?=[A-Za-z .&/()-]+:)/)) {
+    const i = part.indexOf(":");
+    if (i < 0) continue;
+    if (/^(exam|exams|attempt|mode|validity|views|books)$/i.test(part.slice(0, i).trim())) continue;
+    if (![...part.slice(i + 1).matchAll(DRX)].length) n++;
+  }
+  return n;
+}
+
 export const covers = (big: Set<string>, small: Set<string>) => small.size > 0 && [...small].every((d) => big.has(d));
 
 export function fmtDates(ds: Set<string>): string {

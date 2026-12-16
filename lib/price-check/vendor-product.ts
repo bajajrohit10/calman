@@ -42,7 +42,7 @@ function vsmartOptions(label: string): string[] {
 
 export async function readVendorProduct(site: OptionSite, slug: string): Promise<EdportalProduct> {
   const origin = new URL(site.website_url).origin;
-  if (site.read_method === "edportal_feed") return readEdportalProduct(origin, slug);
+  if (site.read_method === "edportal_feed") return readEdportalProduct(origin, slug, site.platform_key);
   if (site.read_method === "vsmart_page") {
     const r = await readProductPrice(
       {

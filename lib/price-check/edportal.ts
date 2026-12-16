@@ -70,7 +70,64 @@ type RawVariant = {
   option_values?: { option_label?: string; option_value_label?: string }[];
 };
 
-export async function readEdportalProduct(origin: string, slug: string): Promise<EdportalProduct> {
+type FeedItem = {
+  title?: string;
+  url_slug?: string;
+  variant_id?: string | null;
+  selling_price?: number | null;
+  mrp_price?: number | null;
+};
+
+/** The store-list feed, cached briefly so a refresh of many books fetches it once. */
+const feedCache = new Map<string, { at: number; items: FeedItem[] }>();
+
+async function storeFeed(platformKey: string): Promise<FeedItem[] | null> {
+  const hit = feedCache.get(platformKey);
+  if (hit && Date.now() - hit.at < 120_000) return hit.items;
+  try {
+    const res = await fetch(
+      `https://data.edportal.in/api/v1/products/${encodeURIComponent(platformKey)}` +
+        `/storefront/product/store-list?status__in=published&product_type__in=public&count=1000`,
+      { headers: { "user-agent": UA, accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(15_000) },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as { apiSuccess?: boolean; data?: FeedItem[] } | null;
+    if (!body?.apiSuccess || !Array.isArray(body.data)) return null;
+    feedCache.set(platformKey, { at: Date.now(), items: body.data });
+    return body.data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback for pages that render their product client-side (bbpublication.com
+ * book pages, Dec 2026): the page HTML carries no "variants" array, but a book
+ * has a single default variant, and the store-list feed has exactly that
+ * (variant_id, selling_price, mrp_price). Same variant id the page would give.
+ */
+async function readFromFeed(platformKey: string, slug: string): Promise<EdportalProduct | null> {
+  const items = await storeFeed(platformKey);
+  const item = items?.find((p) => p.url_slug === slug);
+  if (!item || !item.variant_id || typeof item.selling_price !== "number") return null;
+  return {
+    ok: true,
+    slug,
+    title: item.title?.trim() || null,
+    variants: [
+      {
+        id: String(item.variant_id),
+        title: "Default",
+        options: [],
+        price: item.selling_price,
+        mrp: typeof item.mrp_price === "number" ? item.mrp_price : null,
+        status: "active",
+      },
+    ],
+  };
+}
+
+export async function readEdportalProduct(origin: string, slug: string, platformKey?: string | null): Promise<EdportalProduct> {
   let res: Response;
   try {
     res = await fetch(`${origin}/product/${encodeURIComponent(slug)}`, {
@@ -88,7 +145,13 @@ export async function readEdportalProduct(origin: string, slug: string): Promise
   const title = tm ? tm[1].replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').trim() || null : null;
   const payload = rscPayload(html);
   const k = payload.indexOf('"variants":[');
-  if (k < 0) return { ok: false, slug, reason: "No variant data on the page (product removed or page changed)." };
+  if (k < 0) {
+    if (platformKey) {
+      const fromFeed = await readFromFeed(platformKey, slug);
+      if (fromFeed) return fromFeed;
+    }
+    return { ok: false, slug, reason: "No variant data on the page (product removed or page changed)." };
+  }
   const arr = sliceBalanced(payload, k + '"variants":'.length);
   let raw: RawVariant[];
   try {
