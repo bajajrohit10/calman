@@ -40,6 +40,8 @@ const METHOD_LABELS: Record<string, string> = {
   shopify_feed: "Shopify product feed",
   vsmart_page: "Vsmart page data",
   letscommerce_page: "Let's Commerce page data",
+  woocommerce_page: "WooCommerce product page",
+  digizion_page: "DigiZion course page",
   manual: "Manual — prices typed in",
 };
 const BASIS_LABELS: Record<string, string> = {

@@ -29,7 +29,7 @@ const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
 /** Concatenate the streamed RSC string chunks into one decoded text. */
-function rscPayload(html: string): string {
+export function rscPayload(html: string): string {
   let out = "";
   const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
   let m: RegExpExecArray | null;

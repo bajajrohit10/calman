@@ -20,7 +20,7 @@ export type VendorResult = { error: string | null };
 const DENIED = "Only a manager or super admin can change vendor settings.";
 const PATH = "/settings/vendors";
 
-const METHODS: ReadMethod[] = ["edportal_feed", "shopify_feed", "vsmart_page", "letscommerce_page", "manual"];
+const METHODS: ReadMethod[] = ["edportal_feed", "shopify_feed", "vsmart_page", "letscommerce_page", "woocommerce_page", "digizion_page", "manual"];
 const BASES: PriceBasis[] = ["listed", "after_auto_coupon"];
 const STATUSES = ["working", "blocked", "needs_review", "manual"] as const;
 

@@ -29,6 +29,8 @@ export type ReadMethod =
   | "shopify_feed"
   | "vsmart_page"
   | "letscommerce_page"
+  | "woocommerce_page"
+  | "digizion_page"
   | "manual";
 
 export type PriceBasis = "listed" | "after_auto_coupon";
@@ -164,7 +166,8 @@ async function readEdportal(site: SiteForRead, url: URL): Promise<ReadResult> {
 type ShopifyProductJson = {
   product?: {
     title: string;
-    variants: { title: string; price: string; compare_at_price: string | null }[];
+    options?: { name: string }[];
+    variants: { id?: number; title: string; price: string; compare_at_price: string | null; option1?: string | null; option2?: string | null; option3?: string | null }[];
   };
 };
 
@@ -188,7 +191,13 @@ async function readShopify(site: SiteForRead, url: URL): Promise<ReadResult> {
     const price = Number(v.price);
     if (!Number.isFinite(price)) return fail(`Variant "${v.title}" has an unreadable price.`);
     const mrp = v.compare_at_price == null ? null : Number(v.compare_at_price);
+    const names = (p.options ?? []).map((o) => o.name);
+    const parts = [v.option1, v.option2, v.option3]
+      .map((val, i) => (val && val !== "Default Title" ? `${names[i] ?? `Option ${i + 1}`}: ${val}` : null))
+      .filter((x): x is string => !!x);
     variants.push({
+      id: v.id != null ? `sh_${v.id}` : undefined,
+      parts,
       label: v.title,
       price,
       mrp: mrp != null && Number.isFinite(mrp) ? mrp : null,
@@ -336,6 +345,12 @@ async function readLetsCommerce(site: SiteForRead, url: URL): Promise<ReadResult
   for (const r of rows) {
     if (typeof r.salePrice !== "number") continue;
     variants.push({
+      parts: [
+        r.mode ? `Mode: ${r.mode}` : null,
+        r.variation ? `Variation: ${r.variation}` : null,
+        r.views ? `Views: ${r.views}` : null,
+        r.validity ? `Validity: ${r.validity}` : null,
+      ].filter((x): x is string => !!x),
       label: [r.mode, r.variation, r.views, r.validity].filter(Boolean).join(" · ") || "Option",
       price: r.salePrice,
       mrp: typeof r.mrp === "number" ? r.mrp : null,
@@ -344,6 +359,163 @@ async function readLetsCommerce(site: SiteForRead, url: URL): Promise<ReadResult
   }
   if (variants.length === 0) return fail("The price table had no sale prices.");
   return { ok: true, title: titleMatch?.[1] ?? slug, variants, notes: [] };
+}
+
+/* ----------------------------------------------------------- woocommerce -- */
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
+function pageTitle(html: string): string | null {
+  const m = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]*)"/) ?? html.match(/<title>([^<]*)<\/title>/);
+  return m ? decodeEntities(m[1]).replace(/\s+[|–-]\s+[^|–-]*$/, "").trim() || null : null;
+}
+
+type WooVariation = {
+  variation_id: number;
+  attributes: Record<string, string>;
+  display_price: number;
+  display_regular_price: number;
+  is_in_stock?: boolean;
+  is_purchasable?: boolean;
+};
+
+/**
+ * WooCommerce product page (alphaacademyindia.com, canamitarora.com): the
+ * variation form carries every variation with its price in
+ * data-product_variations; option names come from the page's selects.
+ * (The Store API is not used: on Alpha Academy it fails for some pages.)
+ */
+async function readWoo(site: SiteForRead, url: URL): Promise<ReadResult> {
+  const origin = new URL(site.website_url).origin;
+  const path = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
+  const res = await get(`${origin}${path}`, "text/html");
+  if (res.status === 404) return fail("No such product on the site (404).");
+  if (!res.ok) return fail(describeHttp(res));
+  const html = await res.text();
+  const title = pageTitle(html) ?? path;
+
+  const attrName = new Map<string, string>();
+  for (const m of html.matchAll(/<label[^>]+for="([^"]+)"[^>]*>([\s\S]*?)<\/label>/g)) {
+    attrName.set(m[1], decodeEntities(m[2].replace(/<[^>]+>/g, "")).trim());
+  }
+  const valueName = new Map<string, string>();
+  for (const sel of html.matchAll(/<select[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    for (const o of sel[2].matchAll(/<option[^>]*value="([^"]*)"[^>]*>([^<]*)/g)) {
+      if (o[1]) valueName.set(`${sel[1]}|${o[1]}`, decodeEntities(o[2]).trim());
+    }
+  }
+
+  const form = html.match(/data-product_variations="([^"]*)"/);
+  if (!form) {
+    // A simple (one-price) product: the JSON-LD offer carries the price.
+    const ld = html.match(/"offers":\s*\[?\s*\{[^}]*?"price":\s*"?([\d.]+)/);
+    if (!ld) return fail("No price table or product price on the page.");
+    return { ok: true, title, variants: [{ id: "wc_single", parts: [], label: "Default", price: Number(ld[1]), mrp: null }], notes: [] };
+  }
+  let rows: WooVariation[];
+  try {
+    rows = JSON.parse(decodeEntities(form[1])) as WooVariation[];
+  } catch {
+    return fail("The page's price table could not be read.");
+  }
+  if (!Array.isArray(rows) || !rows.length) return fail("The product has no variations on sale.");
+
+  const variants: VariantPrice[] = [];
+  for (const r of rows) {
+    if (r.is_purchasable === false || r.is_in_stock === false) continue;
+    const parts = Object.entries(r.attributes ?? {}).map(([k, v]) => {
+      const key = k.replace(/^attribute_/, "");
+      const name = attrName.get(key) ?? key.replace(/^pa_/, "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      return `${name}: ${v ? valueName.get(`${key}|${v}`) ?? v : "Any"}`;
+    });
+    const price = Number(r.display_price);
+    if (!Number.isFinite(price)) continue;
+    const reg = Number(r.display_regular_price);
+    variants.push({
+      id: `wc_${r.variation_id}`,
+      parts,
+      label: parts.join(", ") || "Default",
+      price,
+      mrp: Number.isFinite(reg) && reg > price ? reg : null,
+      derivation: "display_price from the page's variation table",
+    });
+  }
+  if (!variants.length) return fail("Every variation is out of stock or not on sale.");
+  return { ok: true, title, variants, notes: [] };
+}
+
+/* -------------------------------------------------------------- digizion -- */
+
+type DzOption = { id: string; title: string; combinations?: { combinationWith: string[]; pricing?: { sellingPrice?: string; mrp?: string } }[] };
+type DzGroup = { rank?: string; title: string; variant_options?: DzOption[] };
+
+/**
+ * DigiZion course store (pratikjagati.com): the page data holds "variants" —
+ * option groups; one group's options carry the price of every combination
+ * with the other groups' option ids.
+ */
+async function readDigizion(site: SiteForRead, url: URL): Promise<ReadResult> {
+  const slug = slugAfter(url, "product");
+  if (!slug) return fail("Paste a product URL — it should contain /product/<name>.");
+  const origin = new URL(site.website_url).origin;
+  const res = await get(`${origin}/product/${encodeURIComponent(slug)}`, "text/html");
+  if (!res.ok) return fail(describeHttp(res));
+  const html = await res.text();
+  if (/<title>\s*Product Not Found/i.test(html)) return fail("No such product on the site.");
+  const { rscPayload } = await import("@/lib/price-check/edportal");
+  const data = rscPayload(html);
+  const at = data.indexOf('"variants":[');
+  const arr = at < 0 ? null : sliceJsonArray(data, at + '"variants":'.length);
+  let groups: DzGroup[] = [];
+  try {
+    groups = arr ? (JSON.parse(arr) as DzGroup[]) : [];
+  } catch {
+    groups = [];
+  }
+  if (!groups.length) return fail("The page had no option table.");
+
+  const rank = (g: DzGroup) => Number(g.rank ?? 0);
+  const ordered = [...groups].sort((a, b) => rank(a) - rank(b));
+  const groupOf = new Map<string, DzGroup>();
+  const optTitle = new Map<string, string>();
+  for (const g of groups) for (const o of g.variant_options ?? []) {
+    groupOf.set(o.id, g);
+    optTitle.set(o.id, o.title);
+  }
+  const num = (s?: string) => (s == null ? NaN : Number(String(s).replace(/[^\d.]/g, "")));
+  const variants: VariantPrice[] = [];
+  for (const g of groups) for (const o of g.variant_options ?? []) for (const c of o.combinations ?? []) {
+    const ids = [o.id, ...(c.combinationWith ?? [])];
+    const price = num(c.pricing?.sellingPrice);
+    if (!Number.isFinite(price)) continue;
+    const parts = ordered
+      .map((grp) => {
+        const id = ids.find((i) => groupOf.get(i) === grp);
+        return id != null ? `${grp.title}: ${optTitle.get(id)}` : null;
+      })
+      .filter((x): x is string => !!x);
+    const mrp = num(c.pricing?.mrp);
+    variants.push({
+      id: `dz_${[...ids].sort((a, b) => Number(a) - Number(b)).join("-")}`,
+      parts,
+      label: parts.join(", "),
+      price,
+      mrp: Number.isFinite(mrp) && mrp > price ? mrp : null,
+      derivation: "sellingPrice from the page's option table",
+    });
+  }
+  if (!variants.length) return fail("The option table had no prices.");
+  return { ok: true, title: pageTitle(html) ?? slug, variants, notes: [] };
 }
 
 /* ------------------------------------------------------------------ entry -- */
@@ -369,6 +541,10 @@ export async function readProductPrice(site: SiteForRead, productUrl: string): P
         return await readVsmart(site, url);
       case "letscommerce_page":
         return await readLetsCommerce(site, url);
+      case "woocommerce_page":
+        return await readWoo(site, url);
+      case "digizion_page":
+        return await readDigizion(site, url);
       case "manual":
         return fail("This site is set to manual — its prices are entered by hand, not read.");
     }

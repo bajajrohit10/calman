@@ -52,6 +52,11 @@ const KARAN_NORMAL = new Set([7598885929047]);
 export function expectedZeroinfyPrice(vendorPrice: number, zeroinfyTitle: string, vendorName = "BB Virtuals", productId?: number): Expected {
   // Vsmart: the price after its automatic coupon, no other rule (decided 22 Oct 2026).
   if (/vsmart/i.test(vendorName)) return { price: vendorPrice, rule: "Same as Vsmart (after its auto coupon)" };
+  // Khatod, FAST, Rishabhh Jainn, Namit Arora, Pratik Jagati (16 Dec 2026): the vendor's own
+  // selling price with the ₹1 rule — a round figure loses ₹1 (8,600 → 8,599).
+  if (/alpha academy|khatod|^FAST\b|let'?s commerce|rishabhh|namit arora|pratik jagati/i.test(vendorName)) {
+    return vendorPrice % 10 === 0 ? { price: vendorPrice - 1, rule: "Vendor price − ₹1 (round figure)" } : { price: vendorPrice, rule: "Same as the vendor's price" };
+  }
   // AKG Classes (CA Akshansh Garg): same as akgclasses.com's selling price (16 Dec 2026).
   if (/\bAKG\b|akshansh/i.test(vendorName)) return { price: vendorPrice, rule: "Same as AKG Classes" };
   if (productId != null && FIXED[productId]) return FIXED[productId];
