@@ -66,6 +66,13 @@ export type Dropped = { label: string; variants: number; linkIds: string[]; site
 
 const parts = (label: string) => label.split(/,\s*(?=[A-Za-z .&/()-]+:)/).map((p) => p.trim().replace(/\s+/g, " "));
 const partKey = (p: string) => p.slice(0, Math.max(0, p.indexOf(":"))).trim().toLowerCase();
+/** The part of an option that names WHICH course it is (subject / group), not how it is delivered. */
+const CONTENT_KEYS = new Set(["subject", "subjects", "group", "groups", "paper", "papers", "combo"]);
+const contentOf = (label: string | null | undefined): string | null => {
+  if (!label) return null;
+  const c = parts(label).filter((p) => CONTENT_KEYS.has(partKey(p))).map((p) => p.toLowerCase().replace(/\s+/g, ""));
+  return c.length ? c.join("|") : null;
+};
 
 export type TodoListing = {
   pid: number;
@@ -265,8 +272,23 @@ export async function computeTodo(supabase: Supa, siteIds?: string[]): Promise<T
       for (const p of prods) {
         const [siteId, slug] = p.pk.split("|");
         const s = site.get(siteId);
+        // Multi-subject vendor products (Subject: FR+Audit / Audit+AFM …): another subject is another
+        // course — it belongs to another Zeroinfy listing, so it is not a missing batch of this one.
+        const ownContent = new Set(
+          p.kind === "batch"
+            ? live
+                .filter((l) => `${l.vendor_site_id}|${l.vendor_product_slug}` === p.pk && l.vendor_variant_id)
+                .map((l) => contentOf(opt.get(`${p.pk}|${l.vendor_variant_id}`)?.label ?? l.vendor_variant_label))
+                .filter((c): c is string => !!c)
+            : [],
+        );
         const options = (optsByProduct.get(p.pk) ?? [])
           .filter((o) => o.state === "live" && Number(o.price ?? 0) > 0)
+          .filter((o) => {
+            if (!ownContent.size) return true;
+            const c = contentOf(o.label);
+            return !c || ownContent.has(c);
+          })
           .filter((o) => !linkedVar.has(`${p.pk}|${o.variant_id}`) && !linkedAnywhere.has(`${p.pk}|${o.variant_id}`) && !ignored.has(`${pid}|${p.pk}|${o.variant_id}`))
           .filter((o) => {
             const t = optionType(o.label);
