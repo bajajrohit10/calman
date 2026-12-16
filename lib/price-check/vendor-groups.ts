@@ -9,6 +9,7 @@ export type VendorGroup = { key: string; label: string; short: string; site: str
 export const VENDOR_GROUPS: VendorGroup[] = [
   { key: "bb", label: "BB Virtuals", short: "BB", site: "bbvirtuals.com", rx: /^BB\b/i },
   { key: "vsmart", label: "Vsmart Academy", short: "Vsmart", site: "vsmartacademy.com", rx: /vsmart/i },
+  { key: "akg", label: "AKG Classes", short: "AKG", site: "akgclasses.com", rx: /\bAKG\b|akshansh/i },
 ];
 
 export function groupOf(siteName: string): VendorGroup | null {

@@ -52,6 +52,8 @@ const KARAN_NORMAL = new Set([7598885929047]);
 export function expectedZeroinfyPrice(vendorPrice: number, zeroinfyTitle: string, vendorName = "BB Virtuals", productId?: number): Expected {
   // Vsmart: the price after its automatic coupon, no other rule (decided 22 Oct 2026).
   if (/vsmart/i.test(vendorName)) return { price: vendorPrice, rule: "Same as Vsmart (after its auto coupon)" };
+  // AKG Classes (CA Akshansh Garg): same as akgclasses.com's selling price (16 Dec 2026).
+  if (/\bAKG\b|akshansh/i.test(vendorName)) return { price: vendorPrice, rule: "Same as AKG Classes" };
   if (productId != null && FIXED[productId]) return FIXED[productId];
   if (/publication|books/i.test(vendorName)) return { price: vendorPrice, rule: "BB book: same as BB Publication" };
 
