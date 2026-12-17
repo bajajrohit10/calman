@@ -157,9 +157,15 @@ export async function retargetLink(
   const viewer = await requireUser();
   if (!viewer.profile || !isAdmin(viewer.profile.role)) return { error: "Only a manager or super admin can do this." };
   const supabase = await createClient();
+  // A variant kept as a Zeroinfy-only option has keep_price on. Once it is linked to a real vendor
+  // option its price must be checked again, so turn keep_price off in that case only (links that
+  // already had a vendor option keep a keep_price that was set on purpose).
+  const { data: before } = await supabase.from("vendor_variant_links").select("vendor_variant_id, keep_price").eq("id", linkId).maybeSingle();
+  const wasOwn = !!before && !before.vendor_variant_id && !!before.keep_price;
   const { data, error } = await supabase
     .from("vendor_variant_links")
     .update({
+      ...(wasOwn ? { keep_price: false } : {}),
       vendor_product_slug: slug,
       vendor_product_title: vendorProductTitle,
       vendor_variant_id: vendorVariantId,
