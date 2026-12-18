@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { Button, CARD, ErrorNote, Input, cx } from "@/components/ui";
 import type { MissingGroup, PriceFix, Todo, TodoListing } from "@/lib/price-check/todo";
+import { fixCompareAt } from "@/lib/price-check/compare-at";
 import { productUrl } from "@/lib/price-check/vendor-groups";
 
 import { finishRefresh, ignoreGap, refreshVendorOptions, vendorProductsToRefresh } from "./gap-actions";
@@ -56,7 +57,7 @@ function has(l: TodoListing, f: Filter) {
   }
 }
 
-const toFix = (l: TodoListing, f: PriceFix): PriceFixIn => ({ pid: l.pid, title: l.title, linkId: f.linkId, variantId: f.variantId, price: f.expected, compareAt: Math.max(f.compareAt ?? 0, f.vendorPrice) });
+const toFix = (l: TodoListing, f: PriceFix): PriceFixIn => ({ pid: l.pid, title: l.title, linkId: f.linkId, variantId: f.variantId, price: f.expected, compareAt: fixCompareAt(f) });
 
 /** The vendor this view is about ("BB", "Vsmart"), for the wording of every block. */
 const VendorCtx = createContext({ V: "BB", VSITE: "bbvirtuals.com" });
