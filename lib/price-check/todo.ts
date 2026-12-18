@@ -34,7 +34,7 @@ type Link = {
   shopify_compare_at: number | null;
   keep_price: boolean;
 };
-type Opt = { vendor_site_id: string; product_slug: string; product_title: string | null; variant_id: string; label: string; price: number | null; state: string; last_seen_at: string };
+type Opt = { vendor_site_id: string; product_slug: string; product_title: string | null; variant_id: string; label: string; price: number | null; mrp: number | null; state: string; last_seen_at: string };
 type Sib = { shopify_product_id: number; vendor_site_id: string; product_slug: string; product_title: string | null; attempts: string | null };
 type Alt = { shopify_product_id: number; shopify_variant_id: number; vendor_site_id: string; product_slug: string; product_title: string | null; attempts: string | null; vendor_price: number | null; vendor_variant_label: string | null };
 type Dec = { shopify_product_id: number; vendor_site_id: string; product_slug: string; variant_id: string };
@@ -46,6 +46,7 @@ export type PriceFix = {
   current: number;
   compareAt: number | null;
   vendorPrice: number;
+  vendorMrp: number | null;
   expected: number;
   rule: string;
   vendorLabel: string;
@@ -126,7 +127,7 @@ export async function computeTodo(supabase: Supa, siteIds?: string[]): Promise<T
       "id, shopify_product_id, shopify_variant_id, shopify_product_title, shopify_product_handle, shopify_variant_title, vendor_site_id, vendor_product_slug, vendor_product_title, vendor_variant_id, vendor_variant_label, status, reason, shopify_price, shopify_compare_at, keep_price",
       (q) => q.in("status", ["approved", "suggested", "no_match"]),
     ),
-    rows<Opt>(supabase, "vendor_options", "vendor_site_id, product_slug, product_title, variant_id, label, price, state, last_seen_at"),
+    rows<Opt>(supabase, "vendor_options", "vendor_site_id, product_slug, product_title, variant_id, label, price, mrp, state, last_seen_at"),
     rows<Sib>(supabase, "listing_vendor_products", "shopify_product_id, vendor_site_id, product_slug, product_title, attempts"),
     rows<Alt>(supabase, "link_alternatives", "shopify_product_id, shopify_variant_id, vendor_site_id, product_slug, product_title, attempts, vendor_price, vendor_variant_label"),
     rows<Dec>(supabase, "listing_gap_decisions", "shopify_product_id, vendor_site_id, product_slug, variant_id"),
@@ -234,6 +235,7 @@ export async function computeTodo(supabase: Supa, siteIds?: string[]): Promise<T
             current: Number(l.shopify_price),
             compareAt: l.shopify_compare_at == null ? null : Number(l.shopify_compare_at),
             vendorPrice: Number(o.price),
+            vendorMrp: o.mrp == null ? null : Number(o.mrp),
             expected: e.price,
             rule: e.rule,
             vendorLabel: o.label,

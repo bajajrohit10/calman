@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { Button, CARD, ErrorNote, cx } from "@/components/ui";
 import type { Todo } from "@/lib/price-check/todo";
+import { fixCompareAt } from "@/lib/price-check/compare-at";
 
 import { confirmListing, deleteRule, fixPrices, setRule } from "./todo-actions";
 import { removeVariants } from "./workbench-actions";
@@ -179,7 +180,7 @@ export function CausesView({ todo, canWrite, vendor = "BB" }: { todo: Todo; canW
                 onClick={() =>
                   run(async () => {
                     const items = c.priceDown.listings.flatMap((l) =>
-                      l.fixes.map((f) => ({ pid: l.pid, title: l.title, linkId: f.linkId, variantId: f.variantId, price: f.expected, compareAt: Math.max(f.compareAt ?? 0, f.vendorPrice) })),
+                      l.fixes.map((f) => ({ pid: l.pid, title: l.title, linkId: f.linkId, variantId: f.variantId, price: f.expected, compareAt: fixCompareAt(f) })),
                     );
                     const r = await fixPrices(items);
                     if (r.error) return r;
